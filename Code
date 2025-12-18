@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Masques & Mécaniques – Noël Ultime ✨</title>
+<style>
+html,body{margin:0;padding:0;overflow:hidden;background:#eef7ff;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+canvas{display:block}
+#ui{position:absolute;inset:0;pointer-events:none}
+#hud{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.95);padding:12px 18px;border-radius:22px;font-weight:800}
+#quest{position:absolute;top:70px;left:10px;background:rgba(255,255,255,.9);padding:10px 14px;border-radius:18px;font-size:14px;max-width:260px}
+#joystick{position:absolute;left:12px;bottom:12px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.6);pointer-events:auto}
+#stick{position:absolute;left:50%;top:50%;width:64px;height:64px;border-radius:50%;background:white;transform:translate(-50%,-50%)}
+#buttons{position:absolute;right:12px;bottom:12px;display:flex;gap:12px}
+.btn{pointer-events:auto;font-size:22px;padding:14px 18px;border-radius:18px;border:none;background:white;box-shadow:0 6px 0 rgba(0,0,0,.25)}
+#gameOver{display:none;position:absolute;inset:0;z-index:20;background:rgba(0,0,0,0.75);color:white;align-items:center;justify-content:center;text-align:center}
+#gameOver button{font-size:20px;padding:12px 20px;border-radius:14px;border:none;cursor:pointer}
+#shopMenu{display:none;position:absolute;inset:0;z-index:25;background:rgba(255,255,255,0.95);align-items:center;justify-content:center;text-align:center;flex-direction:column;}
+#shopClose{position:absolute;top:10px;right:10px;font-size:20px;padding:6px 12px;cursor:pointer;background:#ff1744;color:white;border:none;border-radius:10px}
+#shopMenu button{margin-top:10px;font-size:18px;padding:10px 14px;border-radius:12px;border:none;cursor:pointer}
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <div id="hud">❤️ <span id="hp">200</span> | 🎁 <span id="giftCount">0</span></div>
+  <div id="quest">🎯 Quête : Parle aux habitants</div>
+  <div id="joystick"><div id="stick"></div></div>
+  <div id="buttons">
+    <button class="btn" id="shoot">🎁</button>
+  </div>
+</div>
+
+<div id="gameOver">
+  <div>
+    <h1>💀 GAME OVER</h1>
+    <p>Le dragon est tombé…</p>
+    <button id="retryBtn">🔁 Rejouer</button>
+  </div>
+</div>
+
+<div id="shopMenu">
+  <div id="shopClose">✖</div>
+  <h2>🏠 Boutique</h2>
+  <button id="buyGift">Acheter 1 cadeau (10 🎁)</button>
+  <button id="buyHP">Acheter +50 vie (5 🎁)</button>
+</div>
+
+<script src="https://unpkg.com/three@0.158.0/build/three.min.js"></script>
+<script>
+'use strict';
+
+let scene,camera,renderer;
+let player,houses=[];
+let joyDX=0,joyDY=0,camAngle=0,speed=0.08;
+let shopMenu=document.getElementById('shopMenu');
+let inHouse=false;
+
+function init(){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0xeaf6ff);
+  camera=new THREE.PerspectiveCamera(90,window.innerWidth/window.innerHeight,0.1,1000);
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth,window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600), new THREE.MeshStandardMaterial({color:0xffffff}));
+  ground.rotation.x=-Math.PI/2; scene.add(ground);
+
+  // Création joueur
+  player=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.6,0.35),new THREE.MeshStandardMaterial({color:0x2e7d32}));
+  body.position.y=0.3; player.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.22,16,16),new THREE.MeshStandardMaterial({color:0xffe0b2}));
+  head.position.y=0.75; player.add(head);
+  player.position.y=0.35; scene.add(player);
+
+  // Création maisons
+  for(let i=0;i<5;i++){
+    const house=new THREE.Mesh(new THREE.BoxGeometry(4,3,4), new THREE.MeshStandardMaterial({color:0xffffff}));
+    house.position.set(Math.random()*40-20,1.5,Math.random()*40-20);
+    house.userData.safe=true;
+    houses.push(house);
+    scene.add(house);
+  }
+
+  // Lumière
+  scene.add(new THREE.HemisphereLight(0xffffff,0xcfe6ff,1.4));
+
+  setupControls();
+  loop();
+}
+
+function setupControls(){
+  const joy=document.getElementById('joystick');
+  const stick=document.getElementById('stick');
+  joy.addEventListener('touchmove',e=>{
+    const r=joy.getBoundingClientRect();
+    const t=e.touches[0];
+    let x=t.clientX-(r.left+r.width/2);
+    let y=t.clientY-(r.top+r.height/2);
+    const d=Math.hypot(x,y), m=r.width/2-32;
+    if(d>m){x*=m/d;y*=m/d;}
+    stick.style.transform=`translate(${x-32}px,${y-32}px)`;
+    joyDX=x/m; joyDY=y/m;
+  });
+  joy.addEventListener('touchend',()=>{ joyDX=0; joyDY=0; stick.style.transform='translate(-50%,-50%)'; });
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+
+  const forward=new THREE.Vector3(Math.sin(camAngle),0,Math.cos(camAngle));
+  const side=new THREE.Vector3(Math.cos(camAngle),0,-Math.sin(camAngle));
+  player.position.addScaledVector(forward,joyDY*speed);
+  player.position.addScaledVector(side,joyDX*speed);
+  player.position.y=0.45;
+
+  // Détection maison
+  inHouse=false;
+  for(const h of houses){
+    if(player.position.distanceTo(h.position)<2.5){
+      inHouse=true;
+      break;
+    }
+  }
+  shopMenu.style.display=inHouse?'flex':'none';
+
+  // Caméra 3e personne rapprochée
+  const camPos=new THREE.Vector3(player.position.x+Math.sin(camAngle)*6,3,player.position.z+Math.cos(camAngle)*6);
+  camera.position.lerp(camPos,0.15);
+  camera.lookAt(player.position);
+
+  renderer.render(scene,camera);
+}
+
+document.getElementById('shopClose').addEventListener('click',()=>{ shopMenu.style.display='none'; });
+
+init();
+</script>
+</body>
+</html>
